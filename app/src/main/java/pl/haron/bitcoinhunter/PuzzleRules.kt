@@ -13,6 +13,13 @@ object PuzzleRules {
         return BigInteger.ONE.shiftLeft(bits - 1)
     }
 
+    fun rangeStartHex(bits: Int): String = candidateCount(bits).toString(16).padStart(64, '0')
+
+    fun rangeEndHex(bits: Int): String {
+        require(bits in 1..160) { "Puzzle bits must be between 1 and 160" }
+        return BigInteger.ONE.shiftLeft(bits).subtract(BigInteger.ONE).toString(16).padStart(64, '0')
+    }
+
     fun searchClass(status: String, publicKey: String?): String = when {
         status == "solved" -> "historical"
         !publicKey.isNullOrBlank() && publicKey != "null" -> "public-key"
