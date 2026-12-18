@@ -5,7 +5,6 @@ import android.content.ContentValues
 import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
-import android.net.Uri
 import android.os.Bundle
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -71,7 +70,7 @@ class MainActivity : Activity() {
                 require(item.optString("search_class") == PuzzleRules.searchClass(item.optString("status"), item.optString("public_key").takeIf { it.isNotBlank() && it != "null" })) { "Błędna klasa algorytmiczna #$id" }
             }
             require(seen.size == 160) { "Niekompletny katalog" }
-            saveCatalog(rows.toString(), "2026-12-13")
+            require(saveCatalog(rows.toString(), "2026-12-13") == "OK") { "Nie udało się zapisać katalogu w SQLite" }
             JSONObject().put("ok", true).put("count", rows.length()).put("snapshot", "2026-12-13").toString()
         } catch (e: Exception) {
             JSONObject().put("ok", false).put("error", e.message ?: "Błąd pobierania").toString()
