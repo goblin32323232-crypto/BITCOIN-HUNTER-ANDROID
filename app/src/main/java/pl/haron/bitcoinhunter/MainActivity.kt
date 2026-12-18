@@ -1,30 +1,25 @@
 package pl.haron.bitcoinhunter
 
 import android.app.Activity
-import android.content.Intent
+import android.content.ContentValues
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
 import android.os.Bundle
 import android.webkit.JavascriptInterface
-import android.webkit.ValueCallback
-import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
-import android.database.sqlite.SQLiteOpenHelper
-import android.database.sqlite.SQLiteDatabase
-import android.content.ContentValues
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 
 class MainActivity : Activity() {
     private lateinit var web: WebView
-    private var fileCallback: ValueCallback<Array<Uri>>? = null
-    private lateinit var dbHelper: HunterDb
+    private lateinit var db: HunterDb
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        dbHelper = HunterDb(this)
+        db = HunterDb(this)
         web = WebView(this)
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
@@ -32,89 +27,77 @@ class MainActivity : Activity() {
         web.settings.allowContentAccess = true
         web.settings.setSupportZoom(false)
         web.webViewClient = WebViewClient()
-        web.webChromeClient = object : WebChromeClient() {
-            override fun onShowFileChooser(v: WebView?, callback: ValueCallback<Array<Uri>>?, params: FileChooserParams?): Boolean {
-                fileCallback?.onReceiveValue(null)
-                fileCallback = callback
-                val intent = params?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"
-                }
-                return try { startActivityForResult(intent, 41); true } catch (_: Exception) { fileCallback = null; false }
-            }
-        }
         web.addJavascriptInterface(NativeBridge(), "AndroidHost")
         setContentView(web)
         web.loadUrl("file:///android_asset/index.html")
     }
 
     inner class NativeBridge {
-        @JavascriptInterface fun loadRecords(): String = dbHelper.loadRecords().toString()
-        @JavascriptInterface fun saveRecords(json: String): String = try {
-            dbHelper.saveRecords(JSONArray(json)); "OK"
+        @JavascriptInterface fun loadCatalog(): String = db.loadCatalog().toString()
+        @JavascriptInterface fun saveCatalog(json: String, snapshot: String): String = try {
+            val rows = JSONArray(json)
+            if (rows.length() != 160) return "ERROR: katalog musi zawierać 160 rekordów"
+            db.saveCatalog(rows, snapshot)
+            "OK"
         } catch (e: Exception) { "ERROR: ${e.message}" }
+        @JavascriptInterface fun getSnapshot(): String = db.getSnapshot()
         @JavascriptInterface fun notify(message: String) {
             runOnUiThread { Toast.makeText(this@MainActivity, message.take(160), Toast.LENGTH_SHORT).show() }
         }
-        @JavascriptInterface fun saveText(filename: String, content: String) {
-            try {
-                val dir = getExternalFilesDir(null) ?: filesDir
-                val safe = filename.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80)
-                File(dir, safe).writeText(content, Charsets.UTF_8)
-                runOnUiThread { Toast.makeText(this@MainActivity, "Zapisano plik: $safe", Toast.LENGTH_LONG).show() }
-            } catch (e: Exception) {
-                runOnUiThread { Toast.makeText(this@MainActivity, "Błąd zapisu: ${e.message}", Toast.LENGTH_LONG).show() }
-            }
-        }
     }
 
-    @Deprecated("Deprecated in Android API")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 41) {
-            val result = if (resultCode == RESULT_OK && data?.data != null) arrayOf(data.data!!) else null
-            fileCallback?.onReceiveValue(result)
-            fileCallback = null
-        }
-    }
     override fun onBackPressed() {
         if (::web.isInitialized && web.canGoBack()) web.goBack() else super.onBackPressed()
     }
 }
 
-private class HunterDb(context: android.content.Context) : SQLiteOpenHelper(context, "hunter_mobile.sqlite", null, 1) {
+private class HunterDb(context: android.content.Context) :
+    SQLiteOpenHelper(context, "hunter_mobile.sqlite", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE records(id INTEGER PRIMARY KEY AUTOINCREMENT, pubkey TEXT, address TEXT, valid INTEGER, source TEXT)")
+        db.execSQL("CREATE TABLE catalog(id INTEGER PRIMARY KEY, address TEXT NOT NULL, public_key TEXT, status TEXT, search_class TEXT, source_json TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE metadata(k TEXT PRIMARY KEY, v TEXT NOT NULL)")
     }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
-    fun loadRecords(): JSONArray {
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS catalog(id INTEGER PRIMARY KEY, address TEXT NOT NULL, public_key TEXT, status TEXT, search_class TEXT, source_json TEXT NOT NULL)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS metadata(k TEXT PRIMARY KEY, v TEXT NOT NULL)")
+        }
+    }
+    fun loadCatalog(): JSONArray {
         val out = JSONArray()
-        readableDatabase.rawQuery("SELECT pubkey,address,valid,source FROM records ORDER BY id", null).use { c ->
-            while (c.moveToNext()) {
-                val o = JSONObject()
-                o.put("pubkey", c.getString(0) ?: "")
-                o.put("address", c.getString(1) ?: "")
-                o.put("valid", c.getInt(2) == 1)
-                o.put("source", c.getString(3) ?: "")
-                out.put(o)
-            }
+        readableDatabase.rawQuery("SELECT source_json FROM catalog ORDER BY id", null).use { c ->
+            while (c.moveToNext()) out.put(JSONObject(c.getString(0)))
         }
         return out
     }
-    fun saveRecords(rows: JSONArray) {
-        writableDatabase.beginTransaction()
+    fun getSnapshot(): String {
+        readableDatabase.rawQuery("SELECT v FROM metadata WHERE k='snapshot'", null).use { c ->
+            return if (c.moveToFirst()) c.getString(0) else ""
+        }
+    }
+    fun saveCatalog(rows: JSONArray, snapshot: String) {
+        val d = writableDatabase
+        d.beginTransaction()
         try {
-            writableDatabase.delete("records", null, null)
-            val values = ContentValues()
+            d.delete("catalog", null, null)
             for (i in 0 until rows.length()) {
                 val o = rows.getJSONObject(i)
-                values.clear()
-                values.put("pubkey", o.optString("pubkey"))
-                values.put("address", o.optString("address"))
-                values.put("valid", if (o.optBoolean("valid")) 1 else 0)
-                values.put("source", o.optString("source"))
-                writableDatabase.insert("records", null, values)
+                val id = o.getInt("id")
+                val address = o.getString("address")
+                require(id in 1..160 && address.matches(Regex("[13][a-km-zA-HJ-NP-Z1-9]{25,34}"))) { "Niepoprawny rekord #$id" }
+                val values = ContentValues().apply {
+                    put("id", id)
+                    put("address", address)
+                    put("public_key", o.optString("public_key").takeIf { it.isNotBlank() && it != "null" })
+                    put("status", o.optString("status"))
+                    put("search_class", o.optString("search_class"))
+                    put("source_json", o.toString())
+                }
+                d.insertOrThrow("catalog", null, values)
             }
-            writableDatabase.setTransactionSuccessful()
-        } finally { writableDatabase.endTransaction() }
+            val meta = ContentValues().apply { put("k", "snapshot"); put("v", snapshot) }
+            d.insertWithOnConflict("metadata", null, meta, SQLiteDatabase.CONFLICT_REPLACE)
+            d.setTransactionSuccessful()
+        } finally { d.endTransaction() }
     }
 }
