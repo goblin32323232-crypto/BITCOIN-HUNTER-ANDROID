@@ -69,7 +69,7 @@ class MainActivity : Activity() {
                 require(item.getString("range_end_hex").matches(Regex("[0-9a-fA-F]{64}"))) { "Niepoprawny koniec zakresu #$id" }
             }
             require(seen.size == 160) { "Niekompletny katalog" }
-            saveCatalog(rows, "2026-12-13")
+            saveCatalog(rows.toString(), "2026-12-13")
             JSONObject().put("ok", true).put("count", rows.length()).put("snapshot", "2026-12-13").toString()
         } catch (e: Exception) {
             JSONObject().put("ok", false).put("error", e.message ?: "Błąd pobierania").toString()
