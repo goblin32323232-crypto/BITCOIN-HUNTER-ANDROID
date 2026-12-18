@@ -65,8 +65,10 @@ class MainActivity : Activity() {
                 require(id in 1..160 && seen.add(id)) { "Niepoprawny lub powtórzony rekord #$id" }
                 require(item.getInt("bits") == id) { "Niespójna długość zagadki #$id" }
                 require(item.getString("address").matches(Regex("[13][a-km-zA-HJ-NP-Z1-9]{25,34}"))) { "Niepoprawny adres #$id" }
-                require(item.getString("range_start_hex").matches(Regex("[0-9a-fA-F]{64}"))) { "Niepoprawny początek zakresu #$id" }
-                require(item.getString("range_end_hex").matches(Regex("[0-9a-fA-F]{64}"))) { "Niepoprawny koniec zakresu #$id" }
+                require(item.getString("range_start_hex").equals(PuzzleRules.rangeStartHex(id), ignoreCase = true)) { "Błędny początek zakresu #$id" }
+                require(item.getString("range_end_hex").equals(PuzzleRules.rangeEndHex(id), ignoreCase = true)) { "Błędny koniec zakresu #$id" }
+                require(item.getString("range_size_decimal") == PuzzleRules.candidateCount(id).toString()) { "Błędny rozmiar zakresu #$id" }
+                require(item.optString("search_class") == PuzzleRules.searchClass(item.optString("status"), item.optString("public_key").takeIf { it.isNotBlank() && it != "null" })) { "Błędna klasa algorytmiczna #$id" }
             }
             require(seen.size == 160) { "Niekompletny katalog" }
             saveCatalog(rows.toString(), "2026-12-13")
