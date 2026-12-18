@@ -13,6 +13,9 @@ import android.webkit.WebViewClient
 import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
 
 class MainActivity : Activity() {
     private lateinit var web: WebView
@@ -43,6 +46,34 @@ class MainActivity : Activity() {
     }
 
     inner class NativeBridge {
+        @JavascriptInterface fun syncCatalog(): String = try {
+            val connection = (URL("https://lotterypuzzle.org/data/puzzles.json").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 15000
+                readTimeout = 30000
+                setRequestProperty("User-Agent", "BitcoinHunterAI/0.7")
+            }
+            val bytes = try { connection.inputStream.use { it.readBytes() } } finally { connection.disconnect() }
+            val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+            require(digest == "a58281a32d71d6412d87b915877d85cc782027dd77139b27f3c2fff5205a9529") { "Nie zgadza się SHA-256 katalogu" }
+            val rows = JSONArray(String(bytes, Charsets.UTF_8))
+            require(rows.length() == 160) { "Katalog nie zawiera 160 rekordów" }
+            val seen = HashSet<Int>()
+            for (i in 0 until rows.length()) {
+                val item = rows.getJSONObject(i)
+                val id = item.getInt("id")
+                require(id in 1..160 && seen.add(id)) { "Niepoprawny lub powtórzony rekord #$id" }
+                require(item.getInt("bits") == id) { "Niespójna długość zagadki #$id" }
+                require(item.getString("address").matches(Regex("[13][a-km-zA-HJ-NP-Z1-9]{25,34}"))) { "Niepoprawny adres #$id" }
+                require(item.getString("range_start_hex").matches(Regex("[0-9a-fA-F]{64}"))) { "Niepoprawny początek zakresu #$id" }
+                require(item.getString("range_end_hex").matches(Regex("[0-9a-fA-F]{64}"))) { "Niepoprawny koniec zakresu #$id" }
+            }
+            require(seen.size == 160) { "Niekompletny katalog" }
+            saveCatalog(rows, "2026-12-13")
+            JSONObject().put("ok", true).put("count", rows.length()).put("snapshot", "2026-12-13").toString()
+        } catch (e: Exception) {
+            JSONObject().put("ok", false).put("error", e.message ?: "Błąd pobierania").toString()
+        }
         @JavascriptInterface fun loadCatalog(): String = db.loadCatalog().toString()
         @JavascriptInterface fun saveCatalog(json: String, snapshot: String): String = try {
             val rows = JSONArray(json)
