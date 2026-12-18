@@ -2,6 +2,7 @@ package pl.haron.bitcoinhunter
 
 import android.app.Activity
 import android.content.ContentValues
+import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
@@ -26,7 +27,16 @@ class MainActivity : Activity() {
         web.settings.allowFileAccess = true
         web.settings.allowContentAccess = true
         web.settings.setSupportZoom(false)
-        web.webViewClient = WebViewClient()
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest?): Boolean {
+                val uri = request?.url ?: return true
+                if (uri.scheme == "file" && uri.path?.endsWith("/index.html") == true) return false
+                if (uri.scheme == "https") {
+                    startActivity(Intent(Intent.ACTION_VIEW, uri))
+                }
+                return true
+            }
+        }
         web.addJavascriptInterface(NativeBridge(), "AndroidHost")
         setContentView(web)
         web.loadUrl("file:///android_asset/index.html")
