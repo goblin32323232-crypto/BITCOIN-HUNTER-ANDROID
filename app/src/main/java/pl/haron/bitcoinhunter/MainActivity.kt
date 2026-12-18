@@ -36,9 +36,11 @@ class MainActivity : Activity() {
         @JavascriptInterface fun loadCatalog(): String = db.loadCatalog().toString()
         @JavascriptInterface fun saveCatalog(json: String, snapshot: String): String = try {
             val rows = JSONArray(json)
-            if (rows.length() != 160) return "ERROR: katalog musi zawierać 160 rekordów"
-            db.saveCatalog(rows, snapshot)
-            "OK"
+            if (rows.length() != 160) "ERROR: katalog musi zawierać 160 rekordów"
+            else {
+                db.saveCatalog(rows, snapshot)
+                "OK"
+            }
         } catch (e: Exception) { "ERROR: ${e.message}" }
         @JavascriptInterface fun getSnapshot(): String = db.getSnapshot()
         @JavascriptInterface fun notify(message: String) {
